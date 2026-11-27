@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>دستیار مقاله‌نویسی</title>
+<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+:root{--bg:#f4f6f5;--card:#fff;--ink:#1b2624;--mute:#5d6b68;--accent:#0f6b5c;--on:#fff;--line:#d8e0de}
+@media (prefers-color-scheme:dark){:root{--bg:#101615;--card:#19211f;--ink:#e8efed;--mute:#9db0ab;--accent:#4cc2a9;--on:#06201a;--line:#2c3936}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.9 Vazirmatn,Tahoma,sans-serif}
+main{max-width:640px;margin:auto;padding:16px}
+h1{font-size:1.5rem;margin:8px 0}h2{font-size:1.1rem;margin:0 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin:14px 0}
+.mute{color:var(--mute);font-size:.9rem}
+textarea,input[type=text],input[type=number]{width:100%;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px}
+input[type=file]{width:100%;font:inherit;padding:14px;border:2px dashed var(--accent);border-radius:10px}
+button{width:100%;font:700 1.05rem Vazirmatn,Tahoma,sans-serif;background:var(--accent);color:var(--on);border:0;border-radius:12px;padding:13px;margin-top:10px}
+button:disabled{opacity:.5}
+label.row{display:flex;gap:8px;align-items:center;margin:8px 0}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+ul{list-style:none;padding:0;margin:0}li{border-bottom:1px solid var(--line);padding:8px 0;overflow-wrap:anywhere}
+summary{cursor:pointer;font-weight:700}
+</style>
+</head>
+<body>
+<main>
+<h1>دستیار مقاله‌نویسی</h1>
+<p class="mute">فایل ورد یا متن مقاله را بدهید؛ گزارش ساختار و فایل ورد قالب‌بندی‌شده بگیرید. پردازش روی دستگاه شما انجام می‌شود و متن مقاله ارسال نمی‌شود.</p>
+
+<section class="card">
+<h2>۱. فایل ورد (docx)</h2>
+<input type="file" id="file" accept=".docx,.txt">
+<p class="mute">یا متن را اینجا بچسبانید. خط اول عنوان باشد و هر تیتر در یک خط جدا:</p>
+<textarea id="text" rows="7" placeholder="عنوان مقاله&#10;نام نویسنده&#10;چکیده&#10;..."></textarea>
+</section>
+
+<details class="card">
+<summary>تنظیمات (مطابق شیوه‌نامه مجله)</summary>
+<label class="row"><input type="checkbox" id="fix" checked> اصلاح خودکار حروف، فاصله و نیم‌فاصله (غیر از منابع)</label>
+<label class="row"><input type="checkbox" id="page" checked> حاشیه ۲٫۵ سانتی‌متر و شماره صفحه</label>
+<div class="grid">
+<label>فونت فارسی<input type="text" id="fontFa" value="B Nazanin"></label>
+<label>فونت انگلیسی<input type="text" id="fontEn" value="Times New Roman"></label>
+<label>حداقل کلمات چکیده<input type="number" id="absMin" value="150"></label>
+<label>حداکثر کلمات چکیده<input type="number" id="absMax" value="300"></label>
+<label>حداقل کلیدواژه<input type="number" id="kwMin" value="3"></label>
+<label>حداکثر کلیدواژه<input type="number" id="kwMax" value="7"></label>
+<label>حداقل تعداد منابع<input type="number" id="refMin" value="10"></label>
+</div>
+</details>
+
+<button id="go">بررسی و ساخت فایل ورد</button>
+<p id="status" role="status"></p>
+
+<section class="card" id="result" hidden>
+<h2>نتیجه</h2>
+<p id="summary"></p>
+<button id="save">دریافت فایل ورد</button>
+<div id="report"></div>
+</section>
+
+<p class="mute">این ابزار بر پایه قواعد ثابت کار می‌کند. کیفیت علمی، نوآوری، ارتباط محتوایی با موضوع، غلط املایی کامل و دقت شیوه ارجاع را داوری نمی‌کند. شیوه‌نامه مجله یا دانشگاه ملاک نهایی است.</p>
+</main>
+
+<script>
+const W="http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const R="http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const SECTIONS=[
+["abstract","چکیده","Abstract",1,"چکیده|abstract"],
+["keywords","واژگان کلیدی","Keywords",1,"واژگان کلیدی|واژه های کلیدی|واژه‌های کلیدی|کلیدواژه ها|کلیدواژه|کلید واژه ها|کلید واژه|کلمات کلیدی|keywords|key words"],
+["intro","مقدمه","Introduction",1,"مقدمه|مقدمه و بیان مسئله|مقدمه و بیان مسأله|introduction"],
+["literature","پیشینه پژوهش","Literature Review",0,"پیشینه|پیشینه پژوهش|پیشینه تحقیق|ادبیات پژوهش|مرور ادبیات|مبانی نظری|چارچوب نظری|مبانی نظری و پیشینه پژوهش|literature review|related work|background"],
+["method","روش پژوهش","Methodology",1,"روش|روش پژوهش|روش تحقیق|روش کار|روش شناسی|روش شناسی پژوهش|روش شناسی تحقیق|مواد و روش ها|مواد و روشها|method|methods|methodology|materials and methods"],
+["results","یافته‌ها","Results",1,"یافته ها|یافته‌ها|یافته های پژوهش|یافته های تحقیق|نتایج|تجزیه و تحلیل داده ها|results|findings"],
+["discussion","بحث","Discussion",0,"بحث|discussion"],
+["conclusion","نتیجه‌گیری","Conclusion",1,"نتیجه گیری|بحث و نتیجه گیری|نتیجه گیری و پیشنهادها|جمع بندی|conclusion|conclusions|discussion and conclusion"],
+["references","منابع","References",1,"منابع|مراجع|فهرست منابع|منابع و مآخذ|منابع و ماخذ|references|bibliography"]];
+const ORDER=SECTIONS.map(s=>s[0]);
+const norm=t=>t.replace(/ي/g,"ی").replace(/ك/g,"ک").replace(/‌/g," ").replace(/[ً-ٟـ]/g,"").replace(/\s+/g," ").trim().toLowerCase();
+const ALIASES=new Map();SECTIONS.forEach(s=>s[4].split("|").forEach(a=>ALIASES.set(norm(a),s[0])));
+const digits=t=>t.replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d));
+const FA=/[؀-ۿ]/;
+const words=t=>t.split(/\s+/).filter(w=>/[\p{L}\p{N}]/u.test(w));
+
+function matchHeading(text){
+  const clean=text.replace(/^\s*#+\s*/,"").replace(/^\s*(?:[0-9۰-۹]+(?:[.\-][0-9۰-۹]+)*\s*[.\-–):]?\s*)?/,"").trim();
+  const i=clean.indexOf(":");
+  const head=i<0?clean:clean.slice(0,i), rest=i<0?"":clean.slice(i+1).trim();
+  const key=ALIASES.get(norm(head).replace(/^[ .\-–]+|[ .\-–]+$/g,""));
+  if(key&&(!rest||key==="abstract"||key==="keywords"))return{key,rest};
+  return null;
+}
+
+const kids=(n,name)=>[...n.children].filter(c=>!name||c.nodeName==="w:"+name);
+const all=(n,name)=>[...n.getElementsByTagName(name)];
+const inside=(n,names,stop)=>{for(let a=n.parentNode;a&&a!==stop;a=a.parentNode)if(names.includes(a.nodeName))return true;return false};
+const textNodes=p=>all(p,"w:t").filter(t=>!inside(t,["w:del","w:txbxContent","mc:Fallback"],p));
+function paraText(p){
+  return all(p,"*").filter(e=>["w:t","w:tab","w:br"].includes(e.nodeName)&&!inside(e,["w:del","w:pPr","w:rPr","w:drawing","w:pict","w:object","mc:AlternateContent"],p))
+    .map(e=>e.nodeName==="w:t"?e.textContent:" ").join("").trim();
+}
+function make(doc,name,attrs={}){
+  const e=doc.createElementNS(W,"w:"+name);
+  for(const k in attrs)e.setAttributeNS(W,"w:"+k,String(attrs[k]));
+  return e;
+}
+function add(parent,name,attrs){const e=make(parent.ownerDocument,name,attrs);parent.appendChild(e);return e}
+const PPR="pStyle keepNext keepLines pageBreakBefore framePr widowControl numPr suppressLineNumbers pBdr shd tabs suppressAutoHyphens kinsoku wordWrap overflowPunct topLinePunct autoSpaceDE autoSpaceDN bidi adjustRightInd snapToGrid spacing ind contextualSpacing mirrorIndents suppressOverlap jc textDirection textAlignment textboxTightWrap outlineLvl divId cnfStyle rPr sectPr pPrChange".split(" ");
+const RPR="rStyle rFonts b bCs i iCs caps smallCaps strike dstrike outline shadow emboss imprint noProof snapToGrid vanish webHidden color spacing w kern position sz szCs highlight u effect bdr shd fitText vertAlign rtl cs em lang eastAsianLayout specVanish oMath rPrChange".split(" ");
+function insertOrdered(parent,child,order){
+  const mine=order.indexOf(child.localName);
+  const next=kids(parent).find(c=>order.indexOf(c.localName)>mine);
+  parent.insertBefore(child,next||null);
+}
+function props(node,name){
+  let e=kids(node,name)[0];
+  if(!e){e=make(node.ownerDocument,name);node.insertBefore(e,node.firstChild)}
+  return e;
+}
+const remove=(p,...names)=>names.forEach(n=>kids(p,n).forEach(c=>c.remove()));
+function stylePara(p,style,rtl){
+  const doc=p.ownerDocument, ppr=props(p,"pPr");
+  remove(ppr,"pStyle","bidi","spacing","ind","jc","outlineLvl");
+  insertOrdered(ppr,make(doc,"pStyle",{val:style}),PPR);
+  insertOrdered(ppr,make(doc,"bidi",{val:rtl?"1":"0"}),PPR);
+  all(p,"w:r").filter(r=>!inside(r,["w:txbxContent"],p)).forEach(r=>{
+    const rpr=props(r,"rPr");
+    remove(rpr,"rFonts","sz","szCs","rtl");
+    if(FA.test(paraText(r)))insertOrdered(rpr,make(doc,"rtl"),RPR);
+  });
+}
+
+// اصلاحات محافظه‌کارانه متن فارسی
+function fixPersian(p){
+  let count=0;
+  for(const t of textNodes(p)){
+    const old=t.textContent;
+    if(!FA.test(old)||/https?:|www\.|@/.test(old))continue;
+    const s=old.replace(/ي/g,"ی").replace(/ك/g,"ک")
+      .replace(/(^|[\s(«])(ن?می) +(?=[ء-ی]{2})/g,"$1$2‌")
+      .replace(/([ء-ی]) +(ها|های|هایی)(?![ء-ی‌])/g,"$1‌$2")
+      .replace(/([\u0621-\u06cc]) +\.(?=[\u0621-\u06cc])/g,"$1. ")
+      .replace(/(\S) +([،؛؟])/g,"$1$2")
+      .replace(/([ء-ی]) +([.:])(?=\s|$)/g,"$1$2")
+      .replace(/([،؛؟])(?=[ء-غف-يپچژکگی])/g,"$1 ")
+      .replace(/(\S) {2,}(?=\S)/g,"$1 ");
+    if(s!==old){t.textContent=s;t.setAttribute("xml:space","preserve");count++}
+  }
+  return count;
+}
+
+const PLACEHOLDER=/^\[(این بخش را بنویسید|Write this section)\]$/;
+function analyze(body,o){
+  const items=kids(body,"p").map(p=>({p,text:paraText(p)})).filter(x=>x.text);
+  if(!items.length)throw new Error("متنی پیدا نشد.");
+  const heads=new Map(),found=[],content={};let cur=null;
+  items.forEach((x,i)=>{
+    const m=matchHeading(x.text);
+    if(m){cur=m.key;heads.set(i,m);found.push(cur);content[cur]??=[];if(m.rest)content[cur].push(m.rest)}
+    else if(cur)content[cur].push(x.text);
+  });
+  // متن داخل جدول‌ها و کنترل‌های محتوا در این تحلیل نمی‌آید
+  const notes=[],note=(group,level,msg)=>notes.push({group,level,msg});
+  const first=heads.size?Math.min(...heads.keys()):items.length;
+  let title="";
+  if(first===0)note("عنوان","error","عنوان پیش از اولین بخش پیدا نشد.");
+  else{
+    title=items[0].text;const n=words(title).length;
+    note("عنوان","ok","عنوان تشخیص‌داده‌شده: "+title);
+    if(n>20)note("عنوان","warn",`عنوان ${n} کلمه است؛ کوتاه‌تر شود.`);
+    if(n<4)note("عنوان","warn","عنوان بسیار کوتاه است؛ موضوع و حوزه پژوهش را روشن کند.");
+    if(/[.؟?!:]$/.test(title))note("عنوان","warn","بهتر است عنوان با علامت نگارشی تمام نشود.");
+    if(first===1)note("عنوان","warn","نام نویسنده یا وابستگی سازمانی دیده نشد (در داوری ناشناس طبیعی است).");
+  }
+  if(!heads.size)note("ساختار","error","هیچ تیتر استانداردی شناسایی نشد. هر تیتر باید در یک خط جدا باشد.");
+  for(const [key,fa,,req] of SECTIONS){
+    if(found.includes(key)&&content[key].some(t=>PLACEHOLDER.test(t)))note("ساختار","error",`بخش «${fa}» هنوز نوشته نشده است.`);
+    else if(found.includes(key)){
+      note("ساختار","ok",`بخش «${fa}» وجود دارد.`);
+      if(found.filter(k=>k===key).length>1)note("ساختار","warn",`تیتر «${fa}» تکرار شده است.`);
+      if(!content[key].length)note("ساختار","warn",`متن مستقیمی زیر «${fa}» پیدا نشد.`);
+    }else if(req&&key==="conclusion"&&found.includes("discussion"))note("ساختار","warn","تیتر جداگانه نتیجه‌گیری نیست؛ بررسی کنید در بحث آمده باشد.");
+    else if(req)note("ساختار","error",`بخش «${fa}» پیدا نشد.`);
+  }
+  const seq=found.map(k=>ORDER.indexOf(k));
+  if(seq.some((v,i)=>i&&v<seq[i-1]))note("ساختار","error","ترتیب بخش‌ها استاندارد نیست. ترتیب پیشنهادی: "+SECTIONS.filter(s=>found.includes(s[0])).map(s=>s[1]).join("، "));
+
+  const abs=(content.abstract||[]).join(" ");
+  if(abs){
+    const n=words(abs).length;
+    note("چکیده",n>=o.absMin&&n<=o.absMax?"ok":"warn",`چکیده ${n} کلمه است (بازه: ${o.absMin} تا ${o.absMax}).`);
+    if(content.abstract.length>1)note("چکیده","warn","چکیده معمولاً در یک پاراگراف نوشته می‌شود.");
+    if(FA.test(abs)){
+      [["هدف",/هدف/],["روش",/روش/],["یافته‌ها",/یافته|نتایج/],["نتیجه‌گیری",/نتیجه|بنابراین/]].forEach(([name,re])=>{
+        if(!re.test(norm(abs))&&!re.test(abs))note("چکیده","warn",`اشاره صریحی به «${name}» دیده نشد؛ بازبینی کنید.`)});
+    }
+  }
+  const kwText=(content.keywords||[]).join("، ");
+  if(kwText){
+    const kws=kwText.split(/[،,؛;|]|\s[-–—]\s/).map(k=>k.replace(/[.۔]+$/,"").trim()).filter(Boolean);
+    note("کلیدواژه","" +(kws.length>=o.kwMin&&kws.length<=o.kwMax?"ok":"warn"),`${kws.length} کلیدواژه (بازه: ${o.kwMin} تا ${o.kwMax}).`);
+    const body2=norm(title+" "+abs);
+    const miss=kws.filter(k=>!body2.includes(norm(k)));
+    if(abs&&miss.length)note("کلیدواژه","warn","این کلیدواژه‌ها عیناً در عنوان یا چکیده نیامده‌اند: "+miss.join("، "));
+  }
+  if(content.intro?.length&&FA.test(content.intro.join(""))&&!/هدف|پرسش|سؤال|سوال|فرضیه/.test(content.intro.join(" ")))
+    note("مقدمه","warn","هدف، پرسش یا فرضیه پژوهش صریحاً در مقدمه دیده نشد.");
+  checkReferences(items,heads,content,o,note);
+  return{items,heads,found,notes};
+}
+
+function checkReferences(items,heads,content,o,note){
+  const refs=content.references||[];
+  if(!refs.length)return;
+  note("منابع",refs.length>=o.refMin?"ok":"warn",`${refs.length} پاراگراف در فهرست منابع (حداقل تنظیم‌شده: ${o.refMin}). هر منبع باید یک پاراگراف باشد.`);
+  const clean=refs.map(r=>norm(digits(r)));
+  const noYear=clean.map((r,i)=>/(?<!\d)(1[34]\d\d|19\d\d|20\d\d)(?!\d)/.test(r)?0:i+1).filter(Boolean);
+  if(noYear.length)note("منابع","warn","سال انتشار در این ردیف‌های منابع پیدا نشد: "+noYear.join("، "));
+  const keys=clean.map(r=>r.replace(/^\s*\[?\d+[\]\.\-)]\s*/,""));
+  if(new Set(keys).size<keys.length)note("منابع","warn","منبع تکراری دیده شد.");
+  let cur=null;const textParts=[];
+  items.forEach((x,i)=>{if(heads.has(i))cur=heads.get(i).key;else if(cur&&cur!=="references")textParts.push(x.text)});
+  const text=digits(textParts.join("\n"));
+  const nums=new Set();
+  for(const m of text.matchAll(/\[\s*(\d{1,3}(?:\s*[,،\-–]\s*\d{1,3})*)\s*\]/g)){
+    for(const part of m[1].split(/[,،]/)){
+      const [a,b]=part.split(/[-–]/).map(Number);
+      for(let n=a;n<=(b||a)&&n<1000;n++)nums.add(n);
+    }
+  }
+  const cites=[...text.matchAll(/\(([^()]{2,120}?)[،,]\s*(1[34]\d\d|19\d\d|20\d\d)[^()]*\)/g)];
+  if(nums.size){
+    const bad=[...nums].filter(n=>n<1||n>refs.length);
+    const unused=refs.map((_,i)=>i+1).filter(n=>!nums.has(n));
+    if(bad.length)note("ارجاع","error","ارجاع عددی بدون منبع متناظر: "+bad.join("، "));
+    if(unused.length)note("ارجاع","warn","این ردیف‌ها ارجاع عددی در متن ندارند (احتمالی): "+unused.join("، "));
+    if(!bad.length&&!unused.length)note("ارجاع","ok","شماره ارجاع‌ها با تعداد منابع هماهنگ است.");
+  }
+  const missing=new Set();
+  for(const m of cites){
+    const surname=norm(m[1]).split(/\s+و\s+|\s+and\s+|\s*&\s*|همکاران|et al|[،,;؛]/)[0].trim();
+    if(surname&&!clean.some(r=>r.includes(surname)&&r.includes(m[2])))missing.add(m[0]);
+  }
+  if(missing.size)note("ارجاع","warn","برای این ارجاع‌ها منبعی با همان نام و سال پیدا نشد: "+[...missing].join(" "));
+  else if(cites.length)note("ارجاع","ok",`${cites.length} ارجاع نویسنده–سال بررسی شد و نام و سال آن‌ها در منابع بود.`);
+  if(!nums.size&&!cites.length)note("ارجاع","warn","ارجاع درون‌متنی قابل تشخیصی پیدا نشد.");
+}
+
+function addStyles(sdoc,rtl,o){
+  const root=sdoc.documentElement;
+  kids(root,"style").filter(s=>(s.getAttribute("w:styleId")||"").startsWith("Art")).forEach(s=>s.remove());
+  [["ArtTitle",32,1,"center",null,0],["ArtAuthor",24,0,"center",null,0],["ArtHeading",28,1,"left",0,0],
+   ["ArtSub",26,1,"left",1,0],["ArtBody",26,0,"both",null,397],["ArtRef",22,0,"both",null,0]].forEach(([id,size,bold,jc,level,ind])=>{
+    const st=add(root,"style",{type:"paragraph",styleId:id,customStyle:"1"});
+    add(st,"name",{val:id});add(st,"qFormat");
+    const p=add(st,"pPr");
+    if(level!==null)add(p,"keepNext");
+    add(p,"spacing",{before:level!==null?240:0,after:120,line:312,lineRule:"auto"});
+    add(p,"ind",{firstLine:ind});add(p,"jc",{val:jc});
+    if(level!==null)add(p,"outlineLvl",{val:level});
+    const r=add(st,"rPr");
+    add(r,"rFonts",{ascii:o.fontEn,hAnsi:o.fontEn,cs:rtl?o.fontFa:o.fontEn});
+    if(bold){add(r,"b");add(r,"bCs")}
+    add(r,"sz",{val:size});add(r,"szCs",{val:size});
+  });
+}
+
+const parse=s=>{const d=new DOMParser().parseFromString(s,"application/xml");if(d.getElementsByTagName("parsererror").length)throw new Error("ساختار داخلی فایل خراب است.");return d};
+const serial=d=>'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+new XMLSerializer().serializeToString(d).replace(/^<\?xml[^>]*\?>/,"");
+const esc=s=>s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f￾￿]/g,"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+
+function zipFromText(text){
+  const zip=new JSZip(),base="http://schemas.openxmlformats.org/";
+  const paras=text.split(/\r?\n/).map(l=>l.trim()).filter(Boolean).map(l=>`<w:p><w:r><w:t xml:space="preserve">${esc(l)}</w:t></w:r></w:p>`).join("");
+  zip.file("[Content_Types].xml",`<Types xmlns="${base}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`);
+  zip.file("_rels/.rels",`<Relationships xmlns="${base}package/2006/relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="word/document.xml"/></Relationships>`);
+  zip.file("word/document.xml",`<w:document xmlns:w="${W}" xmlns:r="${R}"><w:body>${paras}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:body></w:document>`);
+  return zip;
+}
+
+async function addPart(zip,file,type,relType,id){
+  let ct=await zip.file("[Content_Types].xml").async("string");
+  if(!ct.includes(`PartName="/word/${file}"`))
+    zip.file("[Content_Types].xml",ct.replace("</Types>",`<Override PartName="/word/${file}" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.${type}+xml"/></Types>`));
+  const path="word/_rels/document.xml.rels";
+  const rels=parse(zip.file(path)?await zip.file(path).async("string"):'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>');
+  const found=[...rels.documentElement.children].find(e=>e.getAttribute("Target")===file);
+  if(found)return found.getAttribute("Id");
+  const e=rels.createElementNS(rels.documentElement.namespaceURI,"Relationship");
+  e.setAttribute("Id",id);e.setAttribute("Type",R+"/"+relType);e.setAttribute("Target",file);
+  rels.documentElement.appendChild(e);zip.file(path,serial(rels));return id;
+}
+
+async function pageSetup(zip,doc,body){
+  const sects=all(doc,"w:sectPr").filter(s=>!inside(s,["w:sectPrChange"],body));
+  if(!sects.length)sects.push(add(body,"sectPr"));
+  const SECT="headerReference footerReference footnotePr endnotePr type pgSz pgMar paperSrc pgBorders lnNumType pgNumType cols formProt vAlign noEndnote titlePg textDirection bidi rtlGutter docGrid printerSettings sectPrChange".split(" ");
+  sects.forEach(s=>{remove(s,"pgMar");insertOrdered(s,make(doc,"pgMar",{top:1417,right:1417,bottom:1417,left:1417,header:708,footer:708,gutter:0}),SECT)});
+  if(all(doc,"w:footerReference").length)return false; // پاورقی صفحه موجود حفظ می‌شود
+  let name="footerArt.xml";
+  zip.file("word/"+name,`<w:ftr xmlns:w="${W}"><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p></w:ftr>`);
+  const id=await addPart(zip,name,"footer","footer","rIdArtFooter");
+  const ref=make(doc,"footerReference",{type:"default"});
+  ref.setAttributeNS(R,"r:id",id);
+  sects[0].insertBefore(ref,sects[0].firstChild);
+  return true;
+}
+
+async function processZip(zip,o){
+  const main=zip.file("word/document.xml");
+  if(!main)throw new Error("این فایل docx معتبر نیست.");
+  const doc=parse(await main.async("string"));
+  const body=doc.getElementsByTagName("w:body")[0];
+  if(!body||body.namespaceURI!==W)throw new Error("این نوع docx پشتیبانی نمی‌شود؛ در Word دوباره با فرمت Word Document ذخیره کنید.");
+  let fixes=0;
+  if(o.fix){
+    let inRefs=false;
+    for(const p of kids(body,"p")){
+      const m=matchHeading(paraText(p));if(m)inRefs=m.key==="references";
+      if(!inRefs)fixes+=fixPersian(p);
+    }
+  }
+  const {items,heads,found,notes}=analyze(body,o);
+  const joined=items.map(x=>x.text).join(" ");
+  const rtl=(joined.match(/[؀-ۿ]/g)||[]).length>(joined.match(/[A-Za-z]/g)||[]).length;
+  const index=new Map(items.map((x,i)=>[x.p,i]));
+  const first=heads.size?Math.min(...heads.keys()):null;
+  let cur=null;const headNodes=[];
+  for(const p of kids(body,"p")){
+    const text=paraText(p),i=index.get(p),pRtl=text?FA.test(text):rtl;
+    const media=["w:drawing","w:pict","w:object","m:oMath","w:sectPr"].some(t=>t!=="w:sectPr"&&all(p,t).length);
+    const old=all(p,"w:pStyle").map(s=>(s.getAttribute("w:val")||"").toLowerCase());
+    const special=all(p,"w:numPr").length||old.some(s=>/^(heading|caption|toc|list|\d)/.test(s));
+    if(heads.has(i)){
+      const m=heads.get(i);cur=m.key;headNodes.push([cur,p]);
+      stylePara(p,m.rest?"ArtBody":"ArtHeading",pRtl);
+    }else if(!text||media||special)continue;
+    else if(i===0&&first!==null&&first!==0)stylePara(p,"ArtTitle",pRtl);
+    else if(first!==null&&i<first)stylePara(p,"ArtAuthor",pRtl);
+    else if(first!==null){
+      const sub=cur!=="references"&&cur!=="abstract"&&/^[0-9۰-۹]+[.\-][0-9۰-۹]+/.test(text)&&words(text).length<=12&&!/[.؟!]$/.test(text);
+      stylePara(p,sub?"ArtSub":cur==="references"?"ArtRef":"ArtBody",pRtl);
+    }
+  }
+  const end=kids(body,"sectPr")[0]||null;let placeholders=0;
+  for(const [key,fa,en,req] of SECTIONS){
+    if(!req||found.includes(key)||(key==="conclusion"&&found.includes("discussion")))continue;
+    const anchor=headNodes.find(([k])=>ORDER.indexOf(k)>ORDER.indexOf(key))?.[1]||end;
+    for(const [t,style] of [[rtl?fa:en,"ArtHeading"],[rtl?"[این بخش را بنویسید]":"[Write this section]","ArtBody"]]){
+      const p=make(doc,"p");add(add(p,"r"),"t").textContent=t;
+      body.insertBefore(p,anchor);stylePara(p,style,rtl);
+    }
+    placeholders++;
+  }
+  const had=zip.file("word/styles.xml");
+  const sdoc=parse(had?await had.async("string"):`<w:styles xmlns:w="${W}"/>`);
+  if(!had)await addPart(zip,"styles.xml","styles","styles","rIdArtStyles");
+  addStyles(sdoc,rtl,o);
+  if(o.page)await pageSetup(zip,doc,body);
+  zip.file("word/styles.xml",serial(sdoc));
+  zip.file("word/document.xml",serial(doc));
+  const blob=await zip.generateAsync({type:"blob",compression:"DEFLATE"});
+  return{blob,notes,fixes,placeholders};
+}
+
+const $=id=>document.getElementById(id);
+let output=null,outName="article_formatted.docx",downloads=null;
+const hosted=!!window.claude?.use;
+const ready=hosted?window.claude.use("downloads").then(d=>downloads=d,()=>null):Promise.resolve();
+
+function reset(){output=null;$("result").hidden=true;$("status").textContent=""}
+document.querySelector("main").addEventListener("input",reset);
+
+$("go").onclick=async()=>{
+  reset();$("go").disabled=true;$("status").textContent="در حال پردازش…";
+  try{
+    if(!window.JSZip)throw new Error("کتابخانه لازم بارگیری نشد؛ اینترنت را بررسی و صفحه را تازه کنید.");
+    const o={fix:$("fix").checked,page:$("page").checked,fontFa:$("fontFa").value.trim()||"B Nazanin",fontEn:$("fontEn").value.trim()||"Times New Roman"};
+    for(const k of ["absMin","absMax","kwMin","kwMax","refMin"])o[k]=Number($(k).value)||0;
+    const file=$("file").files[0],pasted=$("text").value.trim();
+    let zip;outName="article_formatted.docx";
+    if(file){
+      if(file.size>20*1024*1024)throw new Error("حجم فایل بیش از ۲۰ مگابایت است.");
+      if(/\.docx$/i.test(file.name)){
+        try{zip=await JSZip.loadAsync(await file.arrayBuffer())}catch{throw new Error("فایل docx سالم نیست یا رمز دارد.")}
+      }else if(/\.txt$/i.test(file.name))zip=zipFromText(await file.text());
+      else throw new Error("فقط فایل docx یا txt پذیرفته می‌شود. فایل doc قدیمی را با فرمت docx ذخیره کنید.");
+      outName=file.name.replace(/\.[^.]+$/,"")+"_formatted.docx";
+    }else if(pasted)zip=zipFromText(pasted);
+    else throw new Error("ابتدا فایل را انتخاب کنید یا متن را بچسبانید.");
+    const res=await processZip(zip,o);output=res.blob;
+    const c=l=>res.notes.filter(n=>n.level===l).length;
+    $("summary").textContent=`❌ ${c("error")} خطا   ⚠️ ${c("warn")} هشدار   ✅ ${c("ok")} مورد تأیید — ${res.fixes} قطعه متن اصلاح نگارشی شد و ${res.placeholders} جای خالی اضافه شد.`;
+    $("report").replaceChildren();
+    for(const g of [...new Set(res.notes.map(n=>n.group))]){
+      const h=document.createElement("h2");h.textContent=g;h.style.marginTop="16px";
+      const ul=document.createElement("ul");
+      res.notes.filter(n=>n.group===g).forEach(n=>{const li=document.createElement("li");li.textContent={ok:"✅ ",warn:"⚠️ ",error:"❌ "}[n.level]+n.msg;ul.append(li)});
+      $("report").append(h,ul);
+    }
+    $("result").hidden=false;$("status").textContent="آماده شد.";
+    $("result").scrollIntoView({behavior:"smooth"});
+  }catch(e){$("status").textContent="❌ "+e.message}
+  $("go").disabled=false;
+};
+
+$("save").onclick=async()=>{
+  if(!output)return;
+  if(hosted){
+    await ready;
+    if(!downloads){$("status").textContent="دانلود در این نمایش در دسترس نیست؛ لینک را در مرورگر باز کنید.";return}
+    try{await downloads.save({filename:outName,data:output});$("status").textContent="فایل تحویل داده شد."}
+    catch(e){$("status").textContent="دانلود انجام نشد ("+(e.code||e.message)+")."}
+  }else{
+    const a=document.createElement("a");a.href=URL.createObjectURL(output);a.download=outName;
+    document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+  }
+};
+</script>
+</body>
+</html>
